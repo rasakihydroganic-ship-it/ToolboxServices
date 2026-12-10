@@ -41,14 +41,21 @@ app.post('/api/custom-bypass', async (req, res) => {
 
         const targetUrl = `${CLOUDFLARE_PROXY}https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
-        // FIX: field asli yang diterima PATCH itu TOP-LEVEL camelCase,
-        // bukan nested di dalam "permissions" (itu cuma bentuk response GET).
-        // Kirim dua-duanya biar ke-cover kalau ternyata backend masih nerima salah satu bentuk lama.
-        const payload = {
-            isThirdPartyAssetAllowed: true,
-            permissions: { IsThirdPartyAssetAllowed: true }
-        };
+        // ===== MODE TEST: nyoba field NON-sensitif dulu (description) =====
+        // Tujuannya cuma buat mastiin apakah akses PATCH ke endpoint ini
+        // secara umum jalan buat akun ini, sebelum nyimpulin field
+        // isThirdPartyAssetAllowed itu yang dikunci khusus.
+        const TEST_MODE = true; // ganti ke false kalo mau balik nembak field asli
+
+        const payload = TEST_MODE
+            ? { description: "test123" }
+            : {
+                isThirdPartyAssetAllowed: true,
+                permissions: { IsThirdPartyAssetAllowed: true }
+              };
+
         let logs = [];
+        logs.push(`[INFO] TEST_MODE: ${TEST_MODE}`);
 
         // 2. Pancing Token (Pake validateStatus biar ga error 403)
         let csrfToken = "";
@@ -78,6 +85,7 @@ app.post('/api/custom-bypass', async (req, res) => {
 
             logs.push(`[INFO] Status Tembakan: ${response.status}`);
             logs.push(`[INFO] Payload dikirim: ${JSON.stringify(payload)}`);
+            logs.push(`[INFO] Response PATCH mentah: ${JSON.stringify(response.data)}`);
 
             if (response.status === 200) {
                 logs.push(`[✓] PATCH 200 OK via Proxy.`);
@@ -85,13 +93,28 @@ app.post('/api/custom-bypass', async (req, res) => {
                 // 4. Cek Status
                 const cek = await axios.get(targetUrl, { headers, validateStatus: () => true });
                 const data = cek.data;
+
+                logs.push(`[INFO] Response GET mentah: ${JSON.stringify(data)}`);
+
+                if (data?.errors) {
+                    return res.status(400).json({ success: false, message: `Roblox nolak: ${data.errors[0]?.message}`, statusSekarang: "❌ DITOLAK", logs });
+                }
+
+                if (TEST_MODE) {
+                    const descOk = data?.description === payload.description;
+                    return res.json({
+                        success: descOk,
+                        message: descOk ? "✅ TEST field 'description' BERHASIL - akses PATCH akun ini valid." : "❌ TEST field 'description' juga gagal - ada masalah akses lebih luas.",
+                        statusSekarang: descOk ? "TEST OK" : "TEST GAGAL",
+                        logs
+                    });
+                }
+
                 const isAktif =
                     data?.permissions?.IsThirdPartyAssetAllowed ||
                     data?.permissions?.isThirdPartyAssetAllowed ||
                     data?.IsThirdPartyAssetAllowed ||
                     data?.isThirdPartyAssetAllowed;
-
-                logs.push(`[INFO] Response GET mentah: ${JSON.stringify(data)}`);
 
                 if (isAktif) {
                     return res.json({ success: true, message: `🔥 NYALA (True)`, statusSekarang: "✅ NYALA (True)", logs });
@@ -99,7 +122,6 @@ app.post('/api/custom-bypass', async (req, res) => {
                     return res.status(400).json({ success: false, message: `200 OK tapi False (PHP Roblox).`, statusSekarang: "❌ MATI (False)", logs });
                 }
             } else {
-                // Kalo 403 lagi, kita kasih tau pesannya
                 let errMsg = response.data?.errors?.[0]?.message || "Forbidden";
                 return res.status(400).json({ success: false, message: `Ditolak Roblox (${response.status}): ${errMsg}`, statusSekarang: "❌ MATI (False)", logs });
             }
