@@ -16,7 +16,7 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 
     try {
-        const headers = {
+        const baseHeaders = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
@@ -24,7 +24,7 @@ app.post('/api/custom-bypass', async (req, res) => {
             'Referer': 'https://create.roblox.com/'
         };
 
-        // 1. Dapetin Universe ID (Pake try-catch biar ga crash)
+        // 1. Dapetin Universe ID
         let universeId = "";
         try {
             const uniUrl = `${CLOUDFLARE_PROXY}https://apis.roblox.com/universes/v1/places/${placeId}/universe`;
@@ -41,11 +41,7 @@ app.post('/api/custom-bypass', async (req, res) => {
 
         const targetUrl = `${CLOUDFLARE_PROXY}https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
-        // ===== MODE TEST: nyoba field NON-sensitif dulu (description) =====
-        // Tujuannya cuma buat mastiin apakah akses PATCH ke endpoint ini
-        // secara umum jalan buat akun ini, sebelum nyimpulin field
-        // isThirdPartyAssetAllowed itu yang dikunci khusus.
-        const TEST_MODE = true; // ganti ke false kalo mau balik nembak field asli
+        const TEST_MODE = false; // balik ke payload asli
 
         const payload = TEST_MODE
             ? { description: "test123" }
@@ -57,17 +53,18 @@ app.post('/api/custom-bypass', async (req, res) => {
         let logs = [];
         logs.push(`[INFO] TEST_MODE: ${TEST_MODE}`);
 
-        // 2. Pancing Token (Pake validateStatus biar ga error 403)
+        // 2. Pancing Token (headers KHUSUS buat PATCH, terpisah dari GET)
+        const patchHeaders = { ...baseHeaders };
         let csrfToken = "";
         try {
             const probe = await axios.patch(targetUrl, payload, {
-                headers,
-                validateStatus: () => true // JANGAN CRASH KALAU 403
+                headers: patchHeaders,
+                validateStatus: () => true
             });
 
             if (probe.headers['x-csrf-token']) {
                 csrfToken = probe.headers['x-csrf-token'];
-                headers['X-CSRF-TOKEN'] = csrfToken;
+                patchHeaders['X-CSRF-TOKEN'] = csrfToken;
                 logs.push(`[✓] Token didapat: ${csrfToken.substring(0, 8)}...`);
             } else {
                 logs.push(`[!] Roblox ga ngasih token. Mungkin IP Proxy dicurigai.`);
@@ -76,10 +73,10 @@ app.post('/api/custom-bypass', async (req, res) => {
             logs.push(`[!] Gagal nembak pancingan: ${e.message}`);
         }
 
-        // 3. Tembak Beneran
+        // 3. Tembak Beneran (PATCH)
         try {
             const response = await axios.patch(targetUrl, payload, {
-                headers,
+                headers: patchHeaders,
                 validateStatus: () => true
             });
 
@@ -87,43 +84,46 @@ app.post('/api/custom-bypass', async (req, res) => {
             logs.push(`[INFO] Payload dikirim: ${JSON.stringify(payload)}`);
             logs.push(`[INFO] Response PATCH mentah: ${JSON.stringify(response.data)}`);
 
-            if (response.status === 200) {
-                logs.push(`[✓] PATCH 200 OK via Proxy.`);
+            // Cek langsung dari response PATCH-nya sendiri dulu (ga usah GET lagi kalo udah ketauan)
+            const dataFromPatch = response.data;
+            const isAktifDariPatch =
+                dataFromPatch?.IsThirdPartyAssetAllowed ||
+                dataFromPatch?.isThirdPartyAssetAllowed ||
+                dataFromPatch?.permissions?.IsThirdPartyAssetAllowed;
 
-                // 4. Cek Status
-                const cek = await axios.get(targetUrl, { headers, validateStatus: () => true });
-                const data = cek.data;
+            if (response.status === 200 && isAktifDariPatch) {
+                logs.push(`[✓] Konfirmasi langsung dari response PATCH: IsThirdPartyAssetAllowed = true`);
+                return res.json({ success: true, message: `🔥 NYALA (True) - dikonfirmasi dari response PATCH langsung`, statusSekarang: "✅ NYALA (True)", logs });
+            }
 
-                logs.push(`[INFO] Response GET mentah: ${JSON.stringify(data)}`);
+            // 4. Kalo ga ketauan dari PATCH, baru coba GET (headers BERSIH, tanpa CSRF token)
+            const getHeaders = { ...baseHeaders }; // sengaja TANPA X-CSRF-TOKEN
+            delete getHeaders['Content-Type']; // GET ga perlu Content-Type juga
 
-                if (data?.errors) {
-                    return res.status(400).json({ success: false, message: `Roblox nolak: ${data.errors[0]?.message}`, statusSekarang: "❌ DITOLAK", logs });
-                }
+            const cek = await axios.get(targetUrl, { headers: getHeaders, validateStatus: () => true });
+            logs.push(`[INFO] Status GET: ${cek.status}`);
+            logs.push(`[INFO] Response GET mentah: ${JSON.stringify(cek.data)}`);
 
-                if (TEST_MODE) {
-                    const descOk = data?.description === payload.description;
-                    return res.json({
-                        success: descOk,
-                        message: descOk ? "✅ TEST field 'description' BERHASIL - akses PATCH akun ini valid." : "❌ TEST field 'description' juga gagal - ada masalah akses lebih luas.",
-                        statusSekarang: descOk ? "TEST OK" : "TEST GAGAL",
-                        logs
-                    });
-                }
+            const data = cek.data;
+            if (data?.errors) {
+                return res.status(400).json({
+                    success: false,
+                    message: `PATCH status ${response.status} tapi GET verifikasi ditolak: ${data.errors[0]?.message}. Kemungkinan setting udah kesimpen (liat Response PATCH mentah di atas), GET-nya doang yang beda izin.`,
+                    statusSekarang: "⚠️ TIDAK BISA DIVERIFIKASI (tapi PATCH sempat 200)",
+                    logs
+                });
+            }
 
-                const isAktif =
-                    data?.permissions?.IsThirdPartyAssetAllowed ||
-                    data?.permissions?.isThirdPartyAssetAllowed ||
-                    data?.IsThirdPartyAssetAllowed ||
-                    data?.isThirdPartyAssetAllowed;
+            const isAktif =
+                data?.permissions?.IsThirdPartyAssetAllowed ||
+                data?.permissions?.isThirdPartyAssetAllowed ||
+                data?.IsThirdPartyAssetAllowed ||
+                data?.isThirdPartyAssetAllowed;
 
-                if (isAktif) {
-                    return res.json({ success: true, message: `🔥 NYALA (True)`, statusSekarang: "✅ NYALA (True)", logs });
-                } else {
-                    return res.status(400).json({ success: false, message: `200 OK tapi False (PHP Roblox).`, statusSekarang: "❌ MATI (False)", logs });
-                }
+            if (isAktif) {
+                return res.json({ success: true, message: `🔥 NYALA (True)`, statusSekarang: "✅ NYALA (True)", logs });
             } else {
-                let errMsg = response.data?.errors?.[0]?.message || "Forbidden";
-                return res.status(400).json({ success: false, message: `Ditolak Roblox (${response.status}): ${errMsg}`, statusSekarang: "❌ MATI (False)", logs });
+                return res.status(400).json({ success: false, message: `200 OK tapi False.`, statusSekarang: "❌ MATI (False)", logs });
             }
         } catch (err) {
              return res.status(500).json({ success: false, message: "Gagal nembak PATCH.", details: err.message, logs });
