@@ -1,12 +1,62 @@
 const express = require('express');
 const axios = require('axios');
 const path = require('path');
-const FormData = require('form-data'); 
-
 const app = express();
+
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// ==========================================
+// URL CLOUDFLARE WORKER LU (UDAH GUE MASUKIN)
+// ==========================================
+const CLOUDFLARE_PROXY = "https://http.rasakihydroganic.workers.dev/?url=";
+
+// ==========================================
+// ENDPOINT /debug (Cek Status via Cloudflare)
+// ==========================================
+app.get('/debug', async (req, res) => {
+    const { cookie, placeId } = req.query;
+
+    if (!cookie || !placeId) {
+        return res.status(400).json({ error: 'Isi URL dengan format: /debug?cookie=XXX&placeId=YYY' });
+    }
+
+    try {
+        const headers = {
+            'Cookie': `.ROBLOSECURITY=${cookie}`,
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+        };
+
+        // 1. Ambil Universe ID via Proxy
+        const uniUrl = `${CLOUDFLARE_PROXY}https://apis.roblox.com/universes/v1/places/${placeId}/universe`;
+        const uniRes = await axios.get(uniUrl);
+        const universeId = uniRes.data.universeId;
+
+        // 2. Cek Config via Proxy
+        const configUrl = `${CLOUDFLARE_PROXY}https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+        const response = await axios.get(configUrl, { headers });
+
+        const data = response.data;
+        const isAktif = data.permissions?.IsThirdPartyAssetAllowed || data.IsThirdPartyAssetAllowed;
+
+        res.json({
+            status_debug: "=== HASIL DEBUG VIA CLOUDFLARE PROXY ===",
+            universe_id: universeId,
+            status_di_roblox: isAktif ? "✅ BENERAN NYALA (True)" : "❌ MASIH MATI (False)",
+            data_mentah: data
+        });
+
+    } catch (error) {
+        res.status(500).json({ 
+            error: 'Gagal ngecek via Proxy. Mungkin URL Cloudflare salah atau Proxy-nya mati.', 
+            detail_error: error.response?.data || error.message 
+        });
+    }
+});
+
+// ==========================================
+// ENDPOINT /api/custom-bypass (Tembak via Cloudflare)
+// ==========================================
 app.post('/api/custom-bypass', async (req, res) => {
     const { cookie, placeId } = req.body;
 
@@ -15,27 +65,26 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 
     try {
-        // 1. Dapetin Universe ID
-        const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
+        const headers = {
+            'Cookie': `.ROBLOSECURITY=${cookie}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36'
+        };
+
+        // 1. Dapetin Universe ID via Proxy
+        const uniUrl = `${CLOUDFLARE_PROXY}https://apis.roblox.com/universes/v1/places/${placeId}/universe`;
+        const uniRes = await axios.get(uniUrl);
         const universeId = uniRes.data.universeId;
-        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+
+        const targetUrl = `${CLOUDFLARE_PROXY}https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+        const payload = { permissions: { IsThirdPartyAssetAllowed: true } };
 
         let logs = [];
 
-        // 2. Headers Spoofing
-        let headers = {
-            'Cookie': `.ROBLOSECURITY=${cookie}`,
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${placeId}/configure`,
-            'X-Forwarded-For': '127.0.0.1',
-            'X-Real-IP': '127.0.0.1'
-        };
-
-        // 3. Pancing CSRF Token
+        // 2. Pancing Token via Proxy
         let csrfToken = "";
         try {
-            const probe = await axios.patch(configUrl, {}, { headers, validateStatus: (s) => s === 403 || s === 200 });
+            const probe = await axios.patch(targetUrl, payload, { headers, validateStatus: (s) => s === 403 || s === 200 });
             if (probe.headers['x-csrf-token']) {
                 csrfToken = probe.headers['x-csrf-token'];
                 headers['X-CSRF-TOKEN'] = csrfToken;
@@ -45,20 +94,14 @@ app.post('/api/custom-bypass', async (req, res) => {
             logs.push(`[!] Gagal pancing token: ${e.message}`);
         }
 
-        // 4. Tembak pakai Multipart Form-Data (Trik Terakhir)
-        logs.push(`[COBA] Tembak pakai Multipart Form-Data...`);
-        const form = new FormData();
-        form.append('permissions[IsThirdPartyAssetAllowed]', 'true');
-        form.append('IsThirdPartyAssetAllowed', 'true');
-
-        const multipartHeaders = { ...headers, ...form.getHeaders() };
-        const response = await axios.patch(configUrl, form, { headers: multipartHeaders, validateStatus: (s) => s < 500 });
+        // 3. Tembak PATCH via Proxy
+        const response = await axios.patch(targetUrl, payload, { headers, validateStatus: (s) => s < 500 });
 
         if (response.status === 200) {
-            logs.push(`[✓] PATCH 200 OK.`);
+            logs.push(`[✓] PATCH 200 OK via Proxy.`);
             
-            // 5. Cek Verifikasi
-            const cek = await axios.get(configUrl, { headers });
+            // 4. Cek Status
+            const cek = await axios.get(targetUrl, { headers });
             const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed;
             
             if (isAktif) {
