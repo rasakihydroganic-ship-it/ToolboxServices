@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Roblox Tool</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap');
+        * { box-sizing: border-box; }
+        body { font-family: 'Rajdhani', sans-serif; padding: 20px; max-width: 500px; margin: 40px auto; background-color: #ffffff; background-image: linear-gradient(135deg, #f8fafc 25%, transparent 25%), linear-gradient(225deg, #f8fafc 25%, transparent 25%), linear-gradient(45deg, #f8fafc 25%, transparent 25%), linear-gradient(315deg, #f8fafc 25%, transparent 25%); background-position: 10px 0, 10px 0, 0 0, 0 0; background-size: 20px 20px; background-repeat: repeat; min-height: 100vh; }
+        .container { background: #ffffff; border: 3px solid #0f172a; border-radius: 12px; padding: 30px; position: relative; box-shadow: 8px 8px 0px #ec4899, 12px 12px 0px #38bdf8; }
+        .top-left-menu { position: absolute; top: 15px; left: 15px; width: 35px; height: 35px; background-color: #0f172a; border-radius: 8px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 4px; cursor: pointer; box-shadow: 2px 2px 0px #ec4899; }
+        .top-left-menu div { width: 18px; height: 3px; background-color: #ffffff; border-radius: 2px; }
+        h2 { text-align: center; color: #0f172a; margin-top: 15px; margin-bottom: 25px; font-size: 26px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; border-bottom: 2px dashed #cbd5e1; padding-bottom: 15px; }
+        label { font-size: 15px; font-weight: 700; color: #0f172a; display: block; margin-bottom: 6px; text-transform: uppercase; letter-spacing: 1px; }
+        textarea, input { width: 100%; padding: 14px; border: 2px solid #cbd5e1; border-radius: 6px; background: #ffffff; color: #0f172a; font-family: 'Rajdhani', sans-serif; font-size: 16px; font-weight: 600; transition: all 0.2s ease; margin-bottom: 20px; }
+        textarea:focus, input:focus { outline: none; border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2); }
+        button { padding: 16px; background: #ffffff; color: #0f172a; border: 3px solid #0f172a; cursor: pointer; border-radius: 6px; font-weight: 700; width: 100%; font-size: 18px; transition: all 0.1s ease; box-shadow: 4px 4px 0px #ec4899; text-transform: uppercase; letter-spacing: 2px; position: relative; top: 0; }
+        button:hover { background: #f8fafc; box-shadow: 6px 6px 0px #ec4899; top: -2px; }
+        button:active { top: 4px; box-shadow: 0px 0px 0px #ec4899; }
+        button:disabled { background: #f1f5f9; border-color: #94a3b8; color: #94a3b8; box-shadow: 2px 2px 0px #cbd5e1; cursor: not-allowed; top: 2px; }
+        .status-box { margin-top: 25px; padding: 16px; border-radius: 6px; font-weight: 700; text-align: center; font-size: 15px; display: none; text-transform: uppercase; letter-spacing: 1px; }
+        .success { background: #dcfce7; color: #166534; border: 2px solid #22c55e; border-left: 6px solid #22c55e; }
+        .error { background: #ffe4e6; color: #9f1239; border: 2px solid #ec4899; border-left: 6px solid #ec4899; }
+        pre { background: #f8fafc; color: #0f172a; padding: 16px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; font-size: 13px; display: none; margin-top: 20px; border: 2px solid #0f172a; font-family: 'Courier New', monospace; font-weight: 600; box-shadow: 4px 4px 0px #38bdf8; }
+        #cangcut-container { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999; }
+        .cangcut-terbang { position: absolute; font-size: 80px; animation: terbangGila 4s linear infinite; filter: drop-shadow(0 10px 10px rgba(15, 23, 42, 0.3)); }
+        @keyframes terbangGila { 0% { transform: translate(-10vw, 110vh) rotate(0deg); } 100% { transform: translate(110vw, -10vh) rotate(360deg); } }
+        #gol-text { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 36px; font-weight: 700; color: #ec4899; text-shadow: 2px 2px 0px #0f172a, 4px 4px 0px #fff; z-index: 10000; text-align: center; text-transform: uppercase;}
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="top-left-menu"><div></div><div></div><div></div></div>
+        <h2>Roblox Tool</h2>
+        <div>
+            <label>Cookie .ROBLOSECURITY</label>
+            <textarea id="cookie" rows="3" placeholder="Masukkan token rahasia..."></textarea>
+        </div>
+        <div>
+            <label>Place ID</label>
+            <input type="text" id="placeId" placeholder="Contoh: 131527527503665">
+        </div>
+        <button id="btnSubmit">Inisialisasi Sistem</button>
+        <div id="statusDisplay" class="status-box"></div>
+        <pre id="result"></pre>
+    </div>
+    <div id="cangcut-container">
+        <div class="cangcut-terbang" style="left: 20%; animation-delay: 0s;">🩲</div>
+        <div class="cangcut-terbang" style="left: 60%; animation-delay: 1.5s;">🩲</div>
+    </div>
+    <div id="gol-text">BYPASS BERHASIL!<br>CANGCUT TERBANG! 🚀</div>
+
+    <script>
+        const cookieInput = document.getElementById('cookie');
+        const placeIdInput = document.getElementById('placeId');
+        const btnSubmit = document.getElementById('btnSubmit');
+        const statusDisplay = document.getElementById('statusDisplay');
+        const resultDisplay = document.getElementById('result');
+        const cangcutContainer = document.getElementById('cangcut-container');
+        const golText = document.getElementById('gol-text');
+
+        function tampilkanStatus(isSuccess, pesan) {
+            statusDisplay.style.display = 'block';
+            statusDisplay.className = isSuccess ? "status-box success" : "status-box error";
+            statusDisplay.innerHTML = pesan;
+        }
+
+        function tampilkanLog(data) {
+            resultDisplay.style.display = 'block';
+            resultDisplay.textContent = JSON.stringify(data, null, 2);
+        }
+
+        function setTombolLoading() {
+            btnSubmit.disabled = true;
+            btnSubmit.textContent = 'Memproses...';
+            statusDisplay.style.display = 'none';
+            resultDisplay.style.display = 'none';
+        }
+
+        function resetTombol() {
+            btnSubmit.disabled = false;
+            btnSubmit.textContent = 'Inisialisasi Sistem';
+        }
+
+        function mainkanAnimasi() {
+            cangcutContainer.style.display = 'block';
+            golText.style.display = 'block';
+        }
+
+        async function prosesBypass() {
+            const cookie = cookieInput.value.trim();
+            const placeId = placeIdInput.value.trim();
+
+            if (!placeId) {
+                tampilkanStatus(false, "Place ID tidak boleh kosong!");
+                return;
+            }
+
+            setTombolLoading();
+
+            try {
+                const response = await fetch('/api/custom-bypass', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cookie, placeId }),
+                });
+
+                const data = await response.json();
+                
+                if (data.success && data.statusSekarang.includes("NYALA")) {
+                    tampilkanStatus(true, data.message);
+                    mainkanAnimasi();
+                } else {
+                    tampilkanStatus(false, data.message || data.error);
+                }
+
+                tampilkanLog(data);
+
+            } catch (err) {
+                tampilkanStatus(false, 'Sistem Error: ' + err.message);
+            } finally {
+                resetTombol();
+            }
+        }
+
+        btnSubmit.addEventListener('click', prosesBypass);
+    </script>
+</body>
+</html>
